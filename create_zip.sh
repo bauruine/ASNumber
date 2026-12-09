@@ -1,3 +1,11 @@
 #!/bin/bash
+set -euo pipefail
 
-zip -x README.md -x LICENSE -x create_zip.sh -x show_server_asn.zip -r show_server_asn.zip *
+NAME="show-asnumber"
+ZIP="${NAME}.zip"
+
+rm -f "$ZIP"
+zip -q "$ZIP" \
+	-x ".git/*" -x "$ZIP" -x "create_zip.sh" -x "README.md" -x "LICENSE" \
+	-r .
+echo "Created $ZIP"
