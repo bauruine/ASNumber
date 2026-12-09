@@ -1,6 +1,10 @@
 // Collect the IP addresses seen per tab so the popup can look up
-// the originating AS numbers. Cached responses carry no `ip` field
-// and are therefore skipped.
+// the originating AS numbers.
+//
+// Cached responses carry no `ip` field in webRequest events, so for
+// those we fall back to a DNS lookup of the hostname. Data is kept
+// across reloads (F5) so cached assets are not lost; it is only
+// dropped when the tab is closed.
 
 var ipData = {};
 
@@ -10,6 +14,50 @@ function getHostname(url) {
 	} catch (e) {
 		return "";
 	}
+}
+
+function addEntry(tabId, ip, type, hostname) {
+	if (!ipData[tabId]) {
+		ipData[tabId] = {};
+	}
+	if (!ipData[tabId][ip]) {
+		ipData[tabId][ip] = {
+			"type": [type],
+			"hostname": hostname
+		};
+	} else if (!ipData[tabId][ip].type.includes(type)) {
+		ipData[tabId][ip].type.push(type);
+	}
+}
+
+// Resolve a hostname to its IP addresses via DNS. Used for cached
+// responses, which report no ip in the webRequest event.
+function resolveHostname(tabId, hostname, type) {
+	if (!hostname || ipData[tabId] && ipHasHostname(tabId, hostname)) {
+		return;
+	}
+	chrome.dns.resolve(hostname, (addresses) => {
+		if (chrome.runtime.lastError || !addresses) {
+			console.warn(`DNS lookup failed for ${hostname}: ${chrome.runtime.lastError && chrome.runtime.lastError.message}`);
+			return;
+		}
+		for (const address of addresses) {
+			addEntry(tabId, address.address, type, hostname);
+		}
+	});
+}
+
+function ipHasHostname(tabId, hostname) {
+	const entries = ipData[tabId];
+	if (!entries) {
+		return false;
+	}
+	for (const ip in entries) {
+		if (entries[ip].hostname === hostname) {
+			return true;
+		}
+	}
+	return false;
 }
 
 function recordRequest(responseDetails) {
@@ -23,30 +71,21 @@ function recordRequest(responseDetails) {
 	if (responseDetails.type !== "main_frame" && responseDetails.type !== "image") {
 		return;
 	}
-	// Cached responses have no ip
-	if (!responseDetails.ip) {
-		return;
-	}
 
-	if (!ipData[tabId]) {
-		ipData[tabId] = {};
-	}
-	// A new main frame navigation resets the collected data
-	if (responseDetails.type === "main_frame") {
-		ipData[tabId] = {};
-	}
+	const hostname = getHostname(responseDetails.url);
 
 	// Firefox may report the ip as a string or as an array
-	const ips = Array.isArray(responseDetails.ip) ? responseDetails.ip : [responseDetails.ip];
-	for (const ip of ips) {
-		if (!ipData[tabId][ip]) {
-			ipData[tabId][ip] = {
-				"type": [responseDetails.type],
-				"hostname": getHostname(responseDetails.url)
-			};
-		} else if (!ipData[tabId][ip].type.includes(responseDetails.type)) {
-			ipData[tabId][ip].type.push(responseDetails.type);
+	const ips = responseDetails.ip
+		? (Array.isArray(responseDetails.ip) ? responseDetails.ip : [responseDetails.ip])
+		: null;
+
+	if (ips) {
+		for (const ip of ips) {
+			addEntry(tabId, ip, responseDetails.type, hostname);
 		}
+	} else {
+		// Cached response: no ip reported, resolve via DNS instead
+		resolveHostname(tabId, hostname, responseDetails.type);
 	}
 }
 
@@ -71,6 +110,5 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 	if (message && message.type === "getIpData") {
 		sendResponse(ipData[message.tabId] || null);
 	}
-	// no async response, but returning true is harmless and future-proof
 	return false;
 });
