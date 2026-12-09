@@ -1,9 +1,11 @@
 const ASN_API_URL = "https://asnumber.tuxli.ch/asnumber/asnum?ip=";
 const FETCH_TIMEOUT_MS = 5000;
 
-function showError(message) {
-	const el = document.querySelector('#asns');
+function showMessage(container, message) {
+	const el = document.createElement('div');
+	el.className = "message";
 	el.textContent = message;
+	container.appendChild(el);
 }
 
 async function getAsnDetails(ipData) {
@@ -35,69 +37,98 @@ async function getAsnDetails(ipData) {
 				"asdesc": json.asdesc,
 				"country": json.country,
 				"rir": json.rir,
-				"prefix": []
+				"prefix": [],
+				"ips": []
 			};
 		}
 		if (json.prefix && !asn[json.asn].prefix.includes(json.prefix)) {
 			asn[json.asn].prefix.push(json.prefix);
 		}
+		asn[json.asn].ips.push({ ip: ip, ...ipData[ip] });
 	}
 	return asn;
 }
 
-function renderAsnLinks(asn, bgpurl) {
-	const container = document.querySelector('#asn');
-	for (const key in asn) {
-		const a = document.createElement('a');
-		a.href = bgpurl + asn[key].asn;
-		a.textContent = "AS" + asn[key].asn + ' ' + asn[key].asname;
-		a.target = "_blank";
-
-		const im = document.createElement('img');
-		im.src = "icons/clipboard.png";
-		im.alt = "Copy AS number";
-		im.title = "Copy AS number";
-		im.dataset.asn = asn[key].asn;
-		im.className = "copy";
-		im.addEventListener('click', copyToClipboard);
-
-		const br = document.createElement('br');
-		container.appendChild(im);
-		container.appendChild(a);
-		container.appendChild(br);
-	}
+function makeCopyButton(asnNumber) {
+	const im = document.createElement('img');
+	im.src = "icons/clipboard.png";
+	im.alt = "Copy AS number";
+	im.title = "Copy AS number";
+	im.className = "copy";
+	im.dataset.asn = asnNumber;
+	im.addEventListener('click', copyToClipboard);
+	return im;
 }
 
-function renderAsnDetails(asn) {
-	const container = document.querySelector('#asns');
-	for (const key in asn) {
-		const entry = asn[key];
-		const lines = [
-			"AS: " + entry.asn,
-			"Prefixes: " + entry.prefixes,
-			"AS name: " + entry.asname,
-			"AS desc: " + entry.asdesc,
-			"Country: " + entry.country,
-			"RIR: " + entry.rir
-		];
-		for (const prefix of entry.prefix) {
-			lines.push("Prefix: " + prefix);
+function renderAsnCard(asnEntry, bgpurl) {
+	const card = document.createElement('div');
+	card.className = "card";
+
+	const header = document.createElement('div');
+	header.className = "card-header";
+	header.appendChild(makeCopyButton(asnEntry.asn));
+
+	const link = document.createElement('a');
+	link.href = bgpurl + asnEntry.asn;
+	link.target = "_blank";
+	link.rel = "noopener";
+	link.textContent = "AS" + asnEntry.asn + (asnEntry.asname ? " " + asnEntry.asname : "");
+	header.appendChild(link);
+
+	if (asnEntry.country) {
+		const country = document.createElement('span');
+		country.className = "country";
+		country.textContent = asnEntry.country;
+		header.appendChild(country);
+	}
+	card.appendChild(header);
+
+	const meta = document.createElement('div');
+	meta.className = "card-meta";
+	const metaParts = [];
+	if (asnEntry.rir) metaParts.push("RIR: " + asnEntry.rir);
+	if (asnEntry.prefixes !== undefined) metaParts.push(asnEntry.prefixes + " prefixes");
+	if (asnEntry.asdesc) metaParts.push(asnEntry.asdesc);
+	meta.textContent = metaParts.join(" · ");
+	card.appendChild(meta);
+
+	if (asnEntry.prefix.length > 0) {
+		const prefixes = document.createElement('div');
+		prefixes.className = "prefixes";
+		prefixes.textContent = asnEntry.prefix.join("  ");
+		card.appendChild(prefixes);
+	}
+
+	const seenLabel = document.createElement('div');
+	seenLabel.className = "seen-label";
+	seenLabel.textContent = "Seen on this page";
+	card.appendChild(seenLabel);
+
+	for (const entry of asnEntry.ips) {
+		const row = document.createElement('div');
+		row.className = "request";
+
+		const hostname = document.createElement('span');
+		hostname.className = "hostname";
+		hostname.textContent = entry.hostname || "(unknown)";
+		row.appendChild(hostname);
+
+		for (const type of entry.type) {
+			const badge = document.createElement('span');
+			badge.className = "badge";
+			badge.textContent = type;
+			row.appendChild(badge);
 		}
-		const div = document.createElement('div');
-		div.textContent = lines.join("\n");
-		div.style.whiteSpace = "pre-line";
-		div.style.marginBottom = "10px";
-		container.appendChild(div);
-	}
-}
 
-function renderRequests(ipData) {
-	const container = document.querySelector('#ips');
-	for (const ip in ipData) {
-		const div = document.createElement('div');
-		div.textContent = ipData[ip].hostname + ' (' + ipData[ip].type.join(", ") + ') : ' + ip;
-		container.appendChild(div);
+		const ip = document.createElement('span');
+		ip.className = "ip";
+		ip.textContent = entry.ip;
+		row.appendChild(ip);
+
+		card.appendChild(row);
 	}
+
+	return card;
 }
 
 async function copyToClipboard(event) {
@@ -115,9 +146,11 @@ async function copyToClipboard(event) {
 }
 
 async function load() {
+	const container = document.querySelector('#asns');
+
 	const tabId = parseInt(window.location.hash.replace('#', ''), 10);
 	if (Number.isNaN(tabId)) {
-		showError("No tab id found in popup URL.");
+		showMessage(container, "No tab id found in popup URL.");
 		return;
 	}
 
@@ -126,18 +159,21 @@ async function load() {
 
 	const data = await browser.runtime.sendMessage({ type: "getIpData", tabId: tabId });
 	if (!data || Object.keys(data).length === 0) {
-		showError("No requests recorded for this tab yet. Reload the page and try again.");
+		showMessage(container, "No requests recorded for this tab yet. Reload the page and try again.");
 		return;
 	}
 
 	const asn = await getAsnDetails(data);
-	if (Object.keys(asn).length === 0) {
-		showError("No AS number could be determined for the recorded IPs.");
-	} else {
-		renderAsnLinks(asn, bgpurl);
-		renderAsnDetails(asn);
+	const keys = Object.keys(asn);
+	if (keys.length === 0) {
+		showMessage(container, "No AS number could be determined for the recorded IPs.");
+		return;
 	}
-	renderRequests(data);
+
+	keys.sort((a, b) => Number(a) - Number(b));
+	for (const key of keys) {
+		container.appendChild(renderAsnCard(asn[key], bgpurl));
+	}
 }
 
 window.addEventListener("load", load, false);
