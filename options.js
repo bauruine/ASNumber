@@ -1,7 +1,26 @@
 function saveOptions(e) {
   e.preventDefault();
-  browser.storage.sync.set({
-    bgpurl: document.querySelector("#bgpurl").value
+  const input = document.querySelector("#bgpurl");
+  const status = document.querySelector("#status");
+
+  let url;
+  try {
+    url = new URL(input.value);
+  } catch (err) {
+    status.textContent = "Invalid URL, not saved.";
+    status.style.color = "red";
+    return;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    status.textContent = "URL must start with http:// or https://, not saved.";
+    status.style.color = "red";
+    return;
+  }
+
+  browser.storage.sync.set({ bgpurl: input.value }).then(() => {
+    status.textContent = "Options saved.";
+    status.style.color = "green";
+    setTimeout(() => { status.textContent = ""; }, 2000);
   });
 }
 
