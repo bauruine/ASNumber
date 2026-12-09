@@ -95,7 +95,17 @@ function renderAsnCard(asnEntry, bgpurl) {
 	if (asnEntry.prefix.length > 0) {
 		const prefixes = document.createElement('div');
 		prefixes.className = "prefixes";
-		prefixes.textContent = asnEntry.prefix.join("  ");
+		asnEntry.prefix.forEach((prefix, index) => {
+			if (index > 0) {
+				prefixes.appendChild(document.createTextNode("  "));
+			}
+			const link = document.createElement('a');
+			link.href = "https://bgp.tools/prefix/" + encodeURIComponent(prefix);
+			link.target = "_blank";
+			link.rel = "noopener";
+			link.textContent = prefix;
+			prefixes.appendChild(link);
+		});
 		card.appendChild(prefixes);
 	}
 
