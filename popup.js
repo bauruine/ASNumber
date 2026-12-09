@@ -124,8 +124,7 @@ async function load() {
 	const bgpurlResult = await browser.storage.sync.get("bgpurl");
 	const bgpurl = bgpurlResult.bgpurl || "https://bgp.tools/as/";
 
-	const ipData = chrome.runtime.getBackgroundPage().then(page => page.ipData[tabId]);
-	const data = await ipData;
+	const data = await browser.runtime.sendMessage({ type: "getIpData", tabId: tabId });
 	if (!data || Object.keys(data).length === 0) {
 		showError("No requests recorded for this tab yet. Reload the page and try again.");
 		return;

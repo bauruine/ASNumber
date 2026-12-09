@@ -64,3 +64,13 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 chrome.tabs.onRemoved.addListener((tabId) => {
 	delete ipData[tabId];
 });
+
+// Serve the collected data to the popup. getBackgroundPage() is not
+// available in current Firefox, so use message passing instead.
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+	if (message && message.type === "getIpData") {
+		sendResponse(ipData[message.tabId] || null);
+	}
+	// no async response, but returning true is harmless and future-proof
+	return false;
+});
